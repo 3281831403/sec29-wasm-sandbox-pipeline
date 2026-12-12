@@ -30,7 +30,7 @@ def read(lines, tally=None):
         refused[code] = refused.get(code, 0) + 1
 
     for line in lines:
-        tally.charge(2)
+        tally.charge(1)
         parts = line.strip().split("|")
         if len(parts) != 4:
             refuse("bad_fields")
@@ -42,6 +42,9 @@ def read(lines, tally=None):
         if call not in CALLS:
             refuse("bad_call")
             continue
+        if not _REGION.match(region):
+            refuse("bad_region")
+            continue
         if not _STAMP.match(stamp_text):
             refuse("bad_stamp")
             continue
@@ -49,7 +52,7 @@ def read(lines, tally=None):
         if stamp < 1 or stamp > 9999:
             refuse("bad_stamp")
             continue
-        tally.charge(3)
+        tally.charge(2)
         pending.append(
             {
                 "id": len(pending),

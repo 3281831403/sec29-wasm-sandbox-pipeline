@@ -2,17 +2,20 @@
 
 A question starts at one instance, so the table keeps that instance's regions
 and, under each region, the call ids in arrival order.  The packed form keeps one
-flat list per call: id, instance slot, call slot, region, stamp and cost.  Region
-lists are rebuilt from that list, so nothing is written twice.
+flat list per call: id, instance slot, region slot, call slot and stamp.  Region
+lists are rebuilt from that list, so nothing is written twice; the cost of a call
+follows from its name and is not written either.
 """
 
 from __future__ import annotations
 
 import json
 
-from . import CALLS, Tally
+from . import CALLS, COST, Tally
 
-_MAGIC = "WG1"
+_MAGIC = "WG2"
+CALLS_INDEX = tuple(CALLS)
+COST_INDEX = {name: position for position, name in enumerate(CALLS_INDEX)}
 
 
 def build(records, tally=None):
@@ -21,48 +24,37 @@ def build(records, tally=None):
     groups = {}
     for record in records:
         tally.charge(1)
-        groups.setdefault(record["instance"], {}).setdefault(record["region"], [record["id"]])
+        groups.setdefault(record["instance"], {}).setdefault(record["region"], []).append(record["id"])
         tally.charge(1)
     return {
         "records": list(records),
         "by_id": {record["id"]: record for record in records},
         "groups": groups,
         "keys": sorted(groups),
+        "agg": {},
     }
 
 
 def serialize(index, tally=None):
-    """Write the table out as bytes."""
+    """Write the table out as compact bytes."""
     tally = Tally() if tally is None else tally
-    names = index["keys"]
-    place = {name: position for position, name in enumerate(names)}
+    name_place = {name: position for position, name in enumerate(index["keys"])}
+    regions = sorted({region for regions in index["groups"].values() for region in regions})
+    region_place = {name: position for position, name in enumerate(regions)}
     rows = []
     for record in index["records"]:
         tally.charge(1)
         rows.append(
             [
                 record["id"],
-                place[record["instance"]],
-                CALLS.index(record["call"]),
-                record["region"],
+                name_place[record["instance"]],
+                region_place[record["region"]],
+                COST_INDEX[record["call"]],
                 record["seq"],
-                record["cost"],
             ]
         )
-    packed = [
-        {"id": row[0], "instance": row[1], "call": row[2], "region": row[3], "seq": row[4], "cost": row[5]}
-        for row in rows
-    ]
-    payload = {
-        "m": _MAGIC,
-        "w": names,
-        "r": packed,
-        "g": {
-            name: {region: list(ids) for region, ids in sorted(regions.items())}
-            for name, regions in sorted(index["groups"].items())
-        },
-    }
-    return json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")
+    payload = {"m": _MAGIC, "w": index["keys"], "g": regions, "r": rows}
+    return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
 def deserialize(data):
@@ -71,19 +63,22 @@ def deserialize(data):
     if payload.get("m") != _MAGIC:
         raise ValueError("unknown table payload")
     names = list(payload["w"])
+    regions = list(payload["g"])
     records = []
     groups = {}
     for packed in payload["r"]:
-        rid, instance_slot, call_slot, region, stamp, cost = packed
+        rid, instance_slot, region_slot, call_slot, stamp = packed
         instance = names[instance_slot]
+        region = regions[region_slot]
+        call = CALLS_INDEX[call_slot]
         records.append(
             {
                 "id": int(rid),
                 "instance": instance,
-                "call": CALLS[call_slot],
+                "call": call,
                 "region": region,
                 "seq": int(stamp),
-                "cost": int(cost),
+                "cost": COST[call],
             }
         )
         groups.setdefault(instance, {}).setdefault(region, []).append(int(rid))
@@ -92,4 +87,5 @@ def deserialize(data):
         "by_id": {record["id"]: record for record in records},
         "groups": groups,
         "keys": sorted(groups),
+        "agg": {},
     }

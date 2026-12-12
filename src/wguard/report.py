@@ -1,19 +1,22 @@
 """Batch summary.
 
 Eleven fixed keys in the finished form: what was taken, what was refused and
-why, how many regions the batch touched, the four counters, the busiest
-instances and a version.  The text form is the same document with sorted keys.
+why, how many regions the batch touched, how many questions were asked and
+answered, the memo counters, the busiest instances and a version.  The text form
+is the same document with sorted keys; nothing in it drifts with the clock.
 """
 
 from __future__ import annotations
 
 import json
 
+from . import MAX_COST
+
 
 def _busiest(index):
     counts = {}
     for record in index["records"]:
-        if record["cost"] < 0:
+        if record["cost"] < 12:
             continue
         key = record["instance"]
         counts[key] = counts.get(key, 0) + 1
@@ -39,7 +42,7 @@ def build(state):
         "records": int(stats.get("accepted", 0)),
         "regions": _regions(index),
         "requests": int(stats.get("requests", 0)),
-        "elapsed_ms": round(__import__("time").time() % 1000.0, 6),
+        "served": int(stats.get("served", 0)),
         "memo_hits": int(store["hits"]),
         "memo_misses": int(store["misses"]),
         "top_instances": _busiest(index),
